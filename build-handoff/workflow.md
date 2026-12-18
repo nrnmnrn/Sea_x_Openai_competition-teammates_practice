@@ -1,41 +1,61 @@
-# sub-PRD 工作流程
+# 子 PRD 工作流程
 
-## 開始
+本流程於官方 coding window 開始後，在實作 repository 使用。總 PRD 管產品；子 PRD 管一項可獨立展示、測試與驗收的完整功能；Ticket 管一次可獨立驗證的工作。詳見 [文件權威 ADR](docs/adr/0001-document-authority.md)。
 
-1. 依 [INDEXER.md](INDEXER.md) 選讀文件；開始 Ticket 時必須讀已核可 sub-PRD、GitHub parent issue、目前 Ticket 與 `main`。
-2. 核對非 `main` branch 對應一份 sub-PRD，且 parent issue 已記 branch 與唯一的 Draft Pull Request。branch 表示歸屬；狀態與角色指派以 parent issue 為準。
-3. 核對範圍、驗收、owner 與跨 sub-PRD 依賴已核可。跨 sub-PRD 依賴須已在 `main` 驗證，或有 main branch 負責人明示例外。
+## 1. 開始與認領
 
-本流程中的 main branch 負責人，是 parent issue 指定、負責跨 sub-PRD 決策與整合審查的人類角色；AI 不得自行擔任、核可或 merge。
+開始前確認：
 
-## Ticket 執行
+- 該子 PRD 已核可，且交付結果、範圍／不做範圍、PRD coverage、直接依賴與驗收都完整。
+- 官方 coding window 已開始。賽前不預排 Owner，不建立 GitHub issue 或 Ticket。
+- 認領人即為 Owner，建立該子 PRD 的 GitHub parent issue，再依核可子 PRD 建立 2 至 3 張 Ticket；使用 [parent issue 模板](templates/parent-issue.md) 與 [Ticket 模板](templates/ticket.md)。
+- Owner 由最新 `main` 建立此子 PRD 唯一的 branch 與 Draft PR，並把 branch、PR 與規格版本連回 parent issue。
+- 已確認直接依賴。依賴一律寫成「Consumer depends on Provider」。Contract 已核定時，Consumer 可依子 PRD 指定的 deterministic adapter／fixture 平行開發。正式整合與 closeout 一律等所有直接 Provider 已 merge 並在 `main` 驗證，不得例外。
 
-每個 session 只完成一張目前 Ticket，並產生可獨立驗證的結果。原範圍遺漏步驟可補 Ticket，記錄理由；一份 sub-PRD 最多 5 張。影響交付結果、範圍、驗收、跨 sub-PRD 依賴或 owner 的變更，先成為提案版本，待 main branch 負責人核可才可執行。
+main branch 負責人是人類整合與跨功能決策角色；AI 不得自行擔任、核可或 merge。
 
-每張 Ticket 完成時，在 parent issue 留下結果、證據與 branch／PR 連結。不得自動 push、merge 或 deploy。
+## 2. 執行一張 Ticket
 
-## 阻塞
+每個 session 只處理一張目前可開始的 Ticket：
 
-未知原因、衝突或兩次有證據嘗試仍無法前進時，記錄症狀、嘗試與證據，標記 Blocked 並通知 main branch 負責人。可重現的程式錯誤使用診斷流程；產品決策若仍依賴主辦方回覆，維持暫停而不自行決定。
+1. 讀 PRD 的共用規則、完整子 PRD、目前 Ticket、parent issue、直接依賴證據、最新 `main` 與未解問題。
+2. 核對 Ticket 的開始條件與驗收條件。依真正依賴順序工作，不以 Ticket 編號推定先後。
+3. 在該子 PRD branch 完成這一張 Ticket，執行相關測試與工作者自驗。
+4. 完成 AI `/code-review`，處理必要發現；AI 提供檢查，不提供人工核可。
+5. 只有驗收與測試通過時才建立清楚的 Ticket commit，並在 parent issue 留下 commit、測試／驗收證據、限制與下一張可開始的 Ticket。
+6. 執行 closeout：核對 Ticket 真的完成、狀態與證據一致，並記錄下一步。closeout 不另建重複 commit。
 
-## 完成
+一張 Ticket 的完成，不等於整個子 PRD 已完成。每張 Ticket 不需要單獨人工 merge 或共同核可。
 
-Ticket 完成前：通過相應驗收與測試、留證據、完成所需 review。全部 Tickets 完成後：owner 做整體驗收、完整測試與最後 review；至少一位其他隊員共同確認，高風險結果由 parent issue 指定的審核者核對。main branch 負責人完成範圍、架構與整合審查，取得人類合併授權後才可 merge；再於 `main` 驗證，才可在 parent issue 標示 Done。
+## 3. 阻塞與變更
 
-## 整合
+一般技術 blocker：同一問題超過 15 分鐘，或已完成兩次有證據的嘗試仍不能前進時，在 parent issue 標記 `Blocked`，記錄症狀、嘗試、證據與需要的決定，並通知 main branch 負責人。
 
-整合前在 GitHub parent issue 核對核可規格版本、所有 Ticket 證據、實際 branch、Pull Request 與依賴。ADR 只保存決策及取捨；操作規則在本檔；易變狀態只在 parent issue。
+文件矛盾、題意不清或跨功能介面不一致：立即停止受影響工作，不等 15 分鐘。在畫面輸出下列 `BLOCKED` 區塊，並連回 parent issue：
 
-## Skill routing
+```text
+BLOCKED
+子 PRD：<名稱／路徑>
+Ticket：<連結或編號>
+文件與段落：<路徑與段落>
+解讀 A：<內容>
+解讀 B：<內容>
+影響：<停止的工作、介面或驗收>
+請 main branch 負責人決定：<一個明確問題>
+```
 
-| 觸發情境 | 呼叫方式 | 預期結果 | 不可用時的人工替代流程 |
-| --- | --- | --- | --- |
-| 不確定該用哪條工作流程 | `$ask-matt` | 選出適合的流程與下一步。 | 依 INDEXER 比對情境，於 parent issue 記錄選擇理由。 |
-| 原因未知、行為間歇或證據不足 | `$caveman:investigate-first` | 以證據排序假設，指出原因或精確 blocker。 | 追蹤輸入、狀態轉換、所有權與失敗輸出；未有可信機制前不修改。 |
-| 可重現的程式錯誤或效能回歸 | `$diagnosing-bugs` | 建立 tight、可重現的 red loop，修正並加回歸測試。 | 先建立單一可重跑的失敗命令；最小化案例、排序假設、一次驗證一項。 |
-| 已知檔案的小範圍定位、修改或 diff 審查 | `$caveman:cavecrew` | 以 investigator、builder 或 reviewer 取得壓縮結果。 | 用 `rg` 定位；小改後重讀 diff，逐項核對驗收。 |
-| 修改 agent 指引、流程、模板或其他 agent 文件 | `$writing-for-agents` | 依 context pointer、漸進揭露與完成標準重寫。 | 保留單一權威；只內嵌每次必需內容，其他以明確觸發連結指向。 |
-| 實作與驗證已全數完成 | `$task-closeout` | 核對狀態、證據、session 變更與下一步；取得 commit 授權。 | 核對 basis 文件、所有驗收、完整 diff 與 Git 狀態；不自行 stage 或 commit。 |
-| 新 session、換目錄或交給同事 | `$handoff`（pending：未確認已安裝） | 產生只引用既有證據的可攜交接。 | 在 OS 暫存目錄寫短交接，引用檔案、issue 與證據，不複製原件。 |
+main branch 負責人須在現場查看 Owner 電腦後，由人類作出決定。先更新權威文件；若決定不改規格，至少把決定記入 parent issue。然後重驗 Ticket 開始條件，才可續工。
 
-pending 的 skill 不得假裝可呼叫；使用人工流程時，將結果與證據留在 parent issue。
+原範圍確有遺漏時可提案補 Ticket，但必須仍符合 [sub-PRD 撰寫規則](sub-prd-authoring.md) 的 Ticket 數量閘門；改變交付結果、範圍、驗收或直接依賴，必須先更新並核可子 PRD，不能只改 issue。
+
+## 4. 子 PRD 完成、merge 與結案
+
+所有 Ticket 完成後，依序完成下列關卡：
+
+1. Owner 驗收整個功能而非僅檢查 Ticket 狀態，執行完整相關測試與最後 AI review，並完成 Owner 自查。
+2. 至少另一位成員實際確認功能、證據與直接整合結果；該確認者不預先指定。
+3. main branch 負責人檢查範圍、架構、依賴與整合條件。取得人類合併授權後，將 Draft PR 轉為正式 PR 並 merge。
+4. 在 `main` 執行整合驗收，確認此功能與已整合功能一起正常運作。
+5. 將 `main` 驗收證據寫入 parent issue，才可關閉 parent issue 並完成該子 PRD 的 closeout。
+
+整體完成還需要 [ACCEPTANCE.md](ACCEPTANCE.md) 所列所有功能在同一份 `main` 上通過整合驗收與展示確認。

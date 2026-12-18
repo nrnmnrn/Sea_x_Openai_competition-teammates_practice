@@ -26,7 +26,7 @@
 - 進行限時 dry run。
 - 驗證多人 branch、Pull Request、合併與衝突處理。
 - 題目若已獲回覆，完成產品規格與最小驗收條件。
-- 依 [交接包驗收](../../build-handoff/ACCEPTANCE.md)建立候選版本。
+- 依 [交接包驗收](https://github.com/nrnmnrn/teammates_practice/blob/232f77a4dd776d5ce221a245d46069ec5f76e3dc/build-handoff/ACCEPTANCE.md)建立候選版本。
 
 ## 9/11（全員，時段待確認，至少 2–3 小時）
 

@@ -1,399 +1,135 @@
-# 排程輸送帶：唯一實作交接 PRD
+# Adaptive Scheduler Arena：總 PRD
 
-> 權威文件：本檔為未來 implementation repo 唯一 PRD。2026-09-10 依使用者決定，由 `Hackathon_PRD.md` 遷入；遷移前來源可由 Git 歷史（基線 `088ae4cdf7c9f6cbb439a70630bfff60c49d09d9`）取得，非現行規格版本。
->
-> 狀態：UI 完成僅為使用者回報，尚未驗證。organizer 依賴之決策與團隊凍結仍待定；不得據此宣稱完成。
+## 文件定位
 
-## 1. 產品目標與交付邊界
+本文件是產品需求的唯一權威。它與 [後端契約](docs/contracts/backend-contract.md) 及四份子 PRD 一起交付給未來 implementation repository。`build-handoff` 尚待獨立驗收；在驗收通過前，它是候選 handoff，不宣稱已取代其他文件。
 
-### 1.1 要解決的問題
+本產品為一個可觀察、可驗證的排程模擬展示：workload 改變造成服務指標惡化時，Agent 先重用已驗證 Skill；全部失敗後才產生、隔離評估及晉升新的 Candidate。正式展示中，使用者只控制模擬與 workload，不能代替 Agent 作 policy 決策。
 
-讓評審與隊友看懂：訂單何時到達、為什麼等待、worker 如何按不同策略挑選訂單，以及完成或錯過期限如何影響結果。
+## 成功結果
 
-可以將系統想成一位店員處理多張有期限的訂單。上方等待帶表示時間壓力，下方處理路徑表示店員正在工作；店員每次只服務一筆訂單。
+- 評審可看見 workload 改變、指標惡化、Agent 決策原因與 policy 生效時點。
+- 有既有 Skill 通過 evaluator 時，系統重用最佳者，不建立 Candidate。
+- 全部既有 Skills 失敗時，Planner 與 Critic 最多產生五個 Candidate 版本。
+- Candidate 通過 evaluator 後自動登錄為 Skill，並在下一次 dispatch 啟用。
+- Live Run、policy segment、既有 Skill evaluation 與 Candidate evaluation 的 metrics 明確分開。
+- 三個 Gradio tabs、動畫、Skill Library、metrics 與 event log 顯示同一份 Snapshot。
+- 90 秒短展示可重複呈現一輪正常 workload、Flash Sale、adaptation 與自動啟用；另可用不固定時長的 progression run 留下多輪自動演進證據。
 
-三個畫面分別回答：
+## 名詞與產品邊界
 
-- **Scheduling Arena**：現在發生什麼事？
-- **Metrics & Code**：整局結果如何？目前按什麼規則派工？
-- **Skill Library**：有哪些規則？如何查看與套用？
-
-### 1.2 必須交付
-
-- 本機可啟動的 Gradio 應用程式、依賴版本與啟動命令。
-- 隊友後端的相容 adapter、可明確選擇的本機模擬器，以及共用的契約測試。
-- 三個 tabs、五種策略、播放控制、SVG 動畫與 Mock 提案／接受／拒絕流程。
-- pytest、Ruff 與瀏覽器驗收紀錄；紀錄必須指出使用的後端來源。
-- README、`CONTEXT.md` 領域詞彙、後端串接文件與 UI 操作教學。
-- 一段可重複操作的 90 秒展示流程。
-
-**隊友於開工時提供可呼叫的同程序 Python 後端。只完成本機模擬器，不算完成整體交付。**
-
-### 1.3 不納入本版
-
-不接真實 LLM、不建立完整 evaluator、不執行動態產生的 Python，不加入 Round Robin、搶占、worker failure、多 worker、登入系統或公開部署。
-
-Mock 候選可以被接受，但這只表示使用者選擇套用預寫策略，不代表系統已證明改善。Hybrid 不保證優於其他策略。
-
-## 2. 環境與從零啟動方式
-
-完整環境與啟動方式移至 [實作交接包 README](README.md#環境與從零啟動)。該 README 為本節唯一作業位置。
-
-## 3. 領域模型與排程規則
-
-### 3.1 基本定義
-
-| 詞彙 | 定義 |
+| 名詞 | 定義 |
 | --- | --- |
-| Job | 一筆可以被派工的訂單；`Request` 是既有 PRD 的同義舊稱。 |
-| Arrival | 訂單進入可等待佇列的模擬時間。 |
-| Processing time | worker 完成訂單所需的已知工時。 |
-| Priority | 數值越大代表優先度越高。 |
-| Deadline | 訂單必須完成的模擬時間，為絕對時間而非倒數秒數。 |
-| Worker | 唯一處理者，每次只處理一筆，開始後不中斷。 |
-| Policy | 決定下一筆 Job 的排程規則。產品 Skill 是技能庫中可查看、選擇與套用一個 Policy 的項目。 |
-| Run | 從初始化或重設到下一次重設之間的一局。 |
+| Job | 一筆可被排程的訂單。 |
+| Policy | worker 選擇下一筆 Job 的排序規則。 |
+| Skill | 已通過 evaluator、可在 live Run 使用的 Policy。 |
+| Candidate | 尚未通過 evaluator 的新 Policy 版本。 |
+| Live Run | 正式展示的模擬狀態。 |
+| Sandbox Run | 評估專用複本；不得修改 Live Run。 |
+| Policy segment | 同一 Policy 連續生效的區段。 |
 
-所有時間單位為模擬秒，與影片秒數或電腦時鐘區分。數值必須有限；拒絕 NaN、Infinity、布林值冒充數字、非正工時，以及 `deadline <= arrival`。ID 必須非空且在同局唯一。
+初始 Skills 僅有 FIFO、SJF、Priority、EDF。Hybrid 的排序函式可存在於程式中，但 Hybrid 不屬於初始 Skill，必須通過 evaluator 才能登錄。reset 必須移除後續新增 Skill，恢復四個初始 Skills。
 
-### 3.2 生命週期與派工
+本版不包含 Round Robin、搶占、worker failure、多 worker、長期 evaluator、登入或部署。不得執行未經 sandbox 驗證的動態 policy code。
 
-狀態為 `scheduled`（尚未到達）、`pending`（等待）、`running`（處理）、`completed`（成功）、`expired`（逾期丟棄）。後兩者為終態。
+## 排程與模擬規則
 
-worker 空閒時，只從已到達的 pending 訂單中，先篩選：
+- 全部時間為模擬秒。Job ID 非空且同一 run 唯一；數值有限；工時大於零；`deadline > arrival`。
+- Job 狀態為 `scheduled`、`pending`、`running`、`completed`、`expired`；後兩者為終態。
+- 單一 worker 一次只處理一筆 Job，開始後不搶占。切換 Policy 不打斷 running Job，新 Policy 從下一次 dispatch 生效。
+- worker 空閒時，只在已到達的 pending Jobs 中保留可準時完成者：`now + processing_time <= deadline`，再依 Policy 排序。不可行 Job 保留至 deadline 才 expired。
+- FIFO 依 `arrival, id`；SJF 依 `processing_time, arrival, id`；Priority 依 `priority` 由大至小、`arrival, id`；EDF 依 `deadline, arrival, id`；通過驗證的 Hybrid 依 `priority` 由大至小、`deadline, processing_time, arrival, id`。
+- 同一模擬時刻依序處理：完成、丟棄逾期等待 Job、納入到達 Job、dispatch。恰在 deadline 完成算成功。
+- `advance(dt)` 必須處理區間內所有事件；不同切分方式不可改變選擇、完成時間、event 順序或 metrics。
+- 預設 seed 為 42，初始八筆可重現 Jobs。每個 session 有自己的 simulator 與 RNG。一次 inject 必須原子驗證；失敗不得改變 Job、event 或 RNG。run 總 Job 上限為 20，終態不釋放名額。
+
+## 自動 adaptation
+
+指標惡化並形成有效 trigger 時，系統立即暫停 simulation clock；模擬時間、Job 進度、arrival、deadline 與 dispatch 均不前進，但 AI adaptation 依 wall-clock time 在背景自動執行，不需使用者調參或接受 Candidate。同一 run、同一 workload window 只允許一個 active `adaptation_id`；重複 trigger 沿用現有進度，不排隊、不建立另一輪。
+
+固定流程如下：
 
 ```text
-now + processing_time <= deadline
+workload 改變 → trigger → 暫停 simulation clock → 評估既有 Skills
+  ├─ 目前 Policy 通過：記錄重用 → 恢復 simulation clock
+  ├─ 其他 Skill 通過：選最佳 Skill → 自動啟用 → 恢復 simulation clock → 下次 dispatch 使用
+  └─ 全部失敗：Planner 提出 Candidate → sandbox 評估
+       ├─ 失敗：Critic feedback → 下一版，最多五版
+       ├─ 五版失敗／外部錯誤：保持暫停 → 手動 retry、resync 或 reset
+       └─ 通過：自動登錄 Skill → 自動啟用 → 恢復 simulation clock → 下次 dispatch 使用
 ```
 
-再按以下排序選出第一筆：
+每個既有 Skill 必須在相同 workload、random seed、初始 simulator state、evaluation window 與 baseline Policy 下評估。若目前 Policy 通過，維持它，只記錄 `existing_skill_reused` 並恢復 simulation clock，不建立 `policy_activated` event 或新 segment；否則依下列穩定順序選擇通過的 Skill：expired count 最低、completed count 最高、P95 completion latency 最低、目前 Policy 相同者優先、`skill_id` 字典序，再啟用不同 Skill。重用時不得呼叫 Planner、建立 Candidate 或增加 Skill Library 項目。
 
-| Policy ID | 顯示名稱 | 由前到後比較，除 priority 外均為由小到大 |
-| --- | --- | --- |
-| `fifo` | FIFO | arrival、ID |
-| `sjf` | SJF | processing_time、arrival、ID |
-| `priority` | Priority | priority 由大到小、arrival、ID |
-| `edf` | EDF | deadline、arrival、ID |
-| `hybrid` | Hybrid | priority 由大到小、deadline、processing_time、arrival、ID |
+Candidate 只能在所有既有 Skills 失敗、失敗原因已保留且尚未達五版時建立。每版使用唯一 ID，並保留 `candidate_id`、父版本、產生原因、policy code、適用 workload、evaluator 結果與 Critic feedback。執行錯誤、契約違反或 metrics 未改善都回饋 Planner。五版均失敗時維持原 Policy、保持 simulation clock 暫停、記錄失敗結果，不建立 Skill。
 
-ID 平手排序使用字串字典序。不可行訂單繼續等待，直到 deadline 才丟棄；沒有合格訂單時 worker 閒置並顯示原因。
+Evaluator 對既有 Skill 與 Candidate 使用同一 gate：expired count 必須下降；或 expired 相同時 completed count 增加且 P95 不惡化；completed 不得下降；P95 不得惡化；並須通過 Job、deadline、單 worker、不搶占、event 順序、sandbox 執行、有效 Snapshot 與可序列化 metrics 檢查。結果必須保留 baseline、受測結果、退化項目、gate、失敗原因與 Critic feedback。
 
-同時刻事件順序固定為：**完成 → 丟棄逾期等待單 → 納入新到達單 → 派工**。恰好在 deadline 完成算成功。初始化與 reset 在 `t=0` 也處理到達及派工，所以暫停畫面可以已有 running 訂單，但工時尚未推進。
+Candidate 通過後才可註冊。啟用建立 `policy_activated` event 與新的 policy segment，保留 running Job，不重新 dispatch；成功重用或啟用後自動恢復 simulation clock。Job 在 dispatch 時記錄適用 Policy 與 segment。
 
-切換 policy 不搶占目前工作，於下一次派工生效。輸入與工時精確已知，不增加額外運輸耗時。
+五版失敗或外部錯誤時不得自動恢復 simulation clock。使用者可從可證明安全的 checkpoint 手動 retry；狀態不明時只可 resync 或 reset。不得靜默 retry 或切換 Mock。
 
-`advance(dt)` 必須處理整個區間內的所有事件，不能只在區間末端判斷。不同更新間隔不得改變選單結果、完成時間與指標。建議內部採用由十進位字串建立的 Decimal，避免累加小數造成 deadline 邊界錯誤；對外維持可 JSON 序列化的數字。
+## Metrics、Snapshot 與 Adapter
 
-### 3.3 場景、名額與重設
+Live Run metrics 是整局混合 Policy 的 completed、expired、throughput 與 P95。已 dispatch Job 的完成、expired 與 latency 依 dispatch 時寫入的 `dispatched_policy_id` 與 `segment_id` 歸屬；跨越 Policy 切換才結束仍全部計入原 dispatch segment。從未 dispatch 就 expired 的 Job 歸於 expiry 時生效的 segment，`dispatched_policy_id` 保持 null。既有 Skill evaluation 與 Candidate evaluation 都是 sandbox 結果。sandbox 結果不得冒充 live Run 改善證據。
 
-- 預設 seed 為 42，初始八筆訂單。每個 adapter 有自己的隨機產生器，不共享全域 RNG。
-- 起始資料的生成規則可由各後端實作，但必須有效、可重現，且能在有限模擬時間內結束。不要求與原影片相同。
-- `generate(1)`、`generate(4)` 在目前時間加入訂單；產生規則須固定並記錄於串接文件。相同 seed、相同操作時間及操作序列應可重現相同結果。
-- 累計上限二十筆，包含尚未到達、處理中與已結束訂單。完成／回收不釋出名額。
-- 注入前先驗證整批。ID 衝突、資料無效、到達時間早於現在或超過名額時，整批拒絕，不消耗 RNG、不留下部分新增。
-- reset 建立新 run，恢復時間零、初始八筆、FIFO 與四個基本 skills，清除事件、指標歷史、策略差異、使用紀錄與 Mock 狀態。UI 暫停並將技能預覽回到 FIFO；播放倍速保留目前選擇。
-- 重現性比較排除 run ID、更新版本等識別資訊；不要求不同後端使用相同隨機資料。規則一致性用共用的明確測試資料驗證。
+本版 Skill 只使用後端契約已列的最小欄位；不增加建立者、模型、成本、分類標籤或其他未知用途 metadata，也不得令其成為 UI、排序或 gate 條件。
 
-## 4. UI 與互動需求
+系統由可替換、provider-neutral 的 adapter 組成：Gradio UI、session/integration controller、SchedulerBackendAdapter、PlannerAdapter、EvaluatorAdapter、CriticAdapter。所有 adapter 的輸入、輸出、timeout、錯誤、run ID、Snapshot version、Candidate version 與 sandbox/live 隔離，以 [後端契約](docs/contracts/backend-contract.md) 為準。
 
-### 4.1 Scheduling Arena
-
-使用 Gradio Blocks 控制項與單一 `gr.HTML` 動畫舞台。舞台內使用 SVG 表示輸送帶，JavaScript 只補已知快照間的動畫。保留深藍色舞台、清楚的文字對比、灰／綠／黃狀態色，不要求像素完全一致。
-
-桌面參考版面由上到下如下，其他 tabs 共用頁首與來源標籤：
+最低能力：
 
 ```text
-標題、說明、資料來源與 MOCK 標籤
-Arena | Metrics & Code | Skill Library
-播放 | 暫停 | 單步 +1 | 重設 | 倍速
-排程策略下拉選單 | 新增 1 筆 | Flash Sale 4 筆
-Mock 狀態、候選說明、提出／接受／拒絕
-深色舞台：策略／時間／名額 → 四張指標卡 → worker 狀態
-可捲動訂單列：左側 ID／P／工時；上方等待帶 → 垃圾桶
-                                      下方處理路徑 → EXIT
-本局完成／回收歷史
+detect_adaptation_trigger(snapshot)
+evaluate_existing_skills(context)
+select_existing_skill(results)
+propose_candidate(context, feedback)
+evaluate_candidate(candidate_id, baseline_run)
+register_skill(candidate_id)
+activate_skill(skill_id)
 ```
 
-以 1440×900、瀏覽器 100% 縮放驗收；另在 1280×720 確認控制項可換行且不重疊。主頁可垂直捲動，訂單列區約 420 px 高並獨立捲動；不得出現整頁水平溢出或文字蓋住垃圾桶／EXIT。Metrics tab 依序為指標卡、三層趨勢圖、code、diff；Library 依序為選單、規則及來源紀錄、code、套用按鈕。
+## Demo 與 Developer mode
 
-上方控制區提供播放、暫停、單步 +1、重設、0.5×／1×／2×、排程策略下拉選單、新增一筆、Flash Sale 四筆。初始為暫停、1×。單步永遠推進一模擬秒，不乘倍速，並暫停連續播放以便觀察。
+Demo mode 為預設。使用者可播放、暫停、單步、reset、調整 0.5×／1×／2× 倍速，以及 inject workload；不得手動切換 Policy、接受 Candidate 或替 AI 調參。指標惡化後播放自動暫停，成功 adaptation 後自動恢復；處理中不得重開同一 run／window。畫面必須顯示資料來源、evaluator 是否為 Mock、指標惡化原因、既有 Skill 比較、Candidate 與 Critic feedback、gate 結果、Skill 註冊、Policy 自動切換原因與生效時間。
 
-舞台顯示目前策略、模擬時間、播放狀態、最近切換原因、本局名額、四張指標卡與 worker 狀態。按鈕本身是否為主色不能作為播放狀態的唯一依據。
+Developer mode 僅供測試，可手動套用已驗證 Skill、測試 policy switching、segment metrics 與 Skill Library adapter；不屬正式展示。外部 Planner、Evaluator、Critic 或 LLM adapter timeout／錯誤時，停止 adaptation、保持模擬暫停、保留最後有效 Snapshot、記錄錯誤並顯示手動 retry。狀態不明時只可 resync 或 reset。不得無提示地切換 Mock；離線 Mock 必須明確指定並標示資料來源。
 
-每筆未結束訂單一列，列上顯示 ID、P 優先度、工時與 deadline。排列順序為 running、pending、scheduled，再依 arrival、ID；此順序只為閱讀方便，不代表派工順序。超出舞台高度時內部捲動，不抽樣或隱藏訂單；更新時保留捲動位置。
+三個 tabs 為：
 
-| 狀態／元素 | 視覺及文案 |
+- **Scheduling Arena**：job 狀態、worker、控制、workload 與 SVG 動畫。
+- **Metrics & Code**：同一 Snapshot 的 cards、趨勢、實際排序 code 與最近 Policy diff。
+- **Skill Library**：Skill 規則、來源、code、使用記錄與已驗證 Skill 的 developer-mode 套用測試。
+
+瀏覽器以 1440×900 驗收，並在 1280×720 確認控制項可換行且不重疊、無整頁水平溢出。畫面僅用 Snapshot 補動畫，不能自行判定 Job 完成或改寫狀態。
+
+## 90 秒短展示與 progression run
+
+90 秒是團隊用來確保核心流程可重複展示的內部目標，不是主辦方已公布的簡報時間或格式限制。正式限制公布後，只調整展示編排；不得在無核可下改變產品需求或驗收安全邊界。
+
+短展示可導覽一或多個已完成、可追溯的 team-mode Run 之 Snapshot、Event 與 gate 證據，不要求外部 AI adapter 在 90 秒內即時完成。若採現場即時執行，路徑由 evaluator 結果決定；不得預先偽造成功。完整外部呼叫與多輪演進由 progression run 驗收，且不設 wall-clock 時限。
+
+| 秒數 | 必須看見的證據 |
 | --- | --- |
-| scheduled | 灰色方塊停在起點，顯示「抵達倒數 X 秒」。 |
-| pending | 綠色方塊沿上方等待帶移動，顯示「可準時完成」或「已無法準時完成」。 |
-| running | 黃色方塊離開等待帶，經 worker／齒輪標記沿下方處理路徑前往 EXIT。 |
-| 等待帶終點 | 永久可見的垃圾桶 SVG 圖示，旁邊標示「截止 t=X」「截止後丟棄」。 |
-| completed／expired | 移出活動列，保留 ID、`EXIT ✓` 或「垃圾桶／回收」以及結束時間。 |
-| worker 閒置 | 顯示「目前沒有可派工訂單」並區分尚未到達、全部不可行或本局工作皆結束。 |
+| 0–15 | 正常 workload、一個 worker、目前 Policy。 |
+| 15–30 | Flash Sale、workload 變化與指標惡化。 |
+| 30–45 | 既有 Skill evaluation；若通過，顯示重用。 |
+| 45–65 | 若全數失敗，顯示 Planner、Candidate 版本與 Critic feedback。 |
+| 65–75 | evaluator 通過、Skill 自動註冊。 |
+| 75–85 | 自動切換及下一次 dispatch 使用新 Skill。 |
+| 85–90 | Skill Library、live 與 sandbox metrics 的差別。 |
 
-等待位置為 `clamp((now-arrival)/(deadline-arrival), 0, 1)`；處理進度為 `clamp((now-started_at)/processing_time, 0, 1)`。不得用 priority 改變等待位置，也不得將動畫自身的到站判斷回寫為完成事件。
+不得把使用者操作說成 Agent 決策，也不得用單一 Run 的混合 metrics 宣稱新 Policy 對所有 workload 都較好。
 
-使用約 200 ms 的單一更新來源；每次播放更新推進 `0.2 × speed` 模擬秒。實際觀看速度可能受機器負載影響，畫面 `t=` 才是權威時間。瀏覽器可用 requestAnimationFrame 在前後快照間短暫插值，禁止向未知未來外推。暫停停止連續推進與插值；切換 tab 不新增 timer，也不自動暫停。
+progression run 使用相同產品流程連續展示多輪 workload、惡化、暫停、adaptation、啟用與恢復，不設定固定 30 分鐘。它必須保留每輪相同 baseline 下的 gate 與 Policy segment 證據；只可宣稱「每個被採用的 Policy 通過其對應 baseline 且無退步」，不可宣稱不同 workload 下的 Live metrics 必然單調上升。
 
-已結束所有訂單時不自動清局；仍可注入剩餘名額。若繼續播放，模擬時間繼續走，吞吐量可能下降。
+## 子 PRD 責任
 
-### 4.2 Metrics & Code
-
-所有卡片、圖表、策略名稱與 code 必須對應同一份已接受快照。
-
-| 指標 | 計算與顯示 |
+| 子 PRD | 完整功能責任 |
 | --- | --- |
-| 完成數 | 本局 completed 的累計數，單位件。 |
-| 逾期數 | 本局 expired 的累計數，單位件。 |
-| 吞吐量 | `completed / (now / 60)`，單位件／模擬分鐘；`now=0` 為 None／「—」，`now>0` 且無完成時為零。 |
-| P95 完成延遲 | 只取 completed 的 `completed_at-arrival`，單位秒；空集合為 None／「—」。 |
-
-P95 使用線性插值：將 n 筆延遲排序，取索引 `0.95*(n-1)`，在相鄰值間插值；只有一筆時就是該值。卡片小數顯示至兩位，數量使用整數；測試比較原始值而非格式化文字。
-
-趨勢圖由上到下為完成／逾期數、吞吐量、P95，共用模擬秒的 X 軸。後端保存事件時間點的取樣，同時刻可合併為一點；UI 顯示最近六十個取樣及目前時間點。每個點的指標仍是整局累計，不是滑動視窗平均。
-
-唯讀 code 顯示實際執行的排序函式；明確說明可行性篩選由後端共用派工流程負責。由實際 callable 取得原始碼或提供與該版本綁定的靜態原始碼，不執行展示文字。策略差異顯示最近一次不同 policy 切換的 unified diff；尚未切換時顯示「尚無策略變更」。
-
-Mock 訊息與真實指標分開。中途切換不清空指標，不能把整局結果當成新策略的獨立改善證據。
-
-### 4.3 Skill Library 與 Mock proposal
-
-技能下拉選單只改變預覽；按「套用技能」才走與 Arena 相同的切換流程。顯示名稱、規則、code、來源、使用次數與最近使用的模擬時間。使用次數定義為該策略實際派工的次數，不是點擊套用的次數。
-
-Arena 提供 Mock proposal 區塊，狀態依序可為：
-
-- `idle`：尚未提出候選，接受／拒絕不可按。
-- `proposed`：展示預寫 Hybrid Policy、規則與「示範候選，未經真實 evaluator 驗證」；接受／拒絕可按。
-- `accepted`：登錄 Hybrid 並套用，更新 code、差異、切換原因與技能庫。
-- `rejected`：維持原策略與技能庫內容；可再次提出候選。
-
-提出 Mock proposal 不切換 Policy、不編造評估分數。重複接受同一個已登錄 Hybrid 不新增重複產品 Skill；只在 proposed 狀態接受／拒絕，否則回報明確錯誤。拒絕新提案不刪除先前已接受的 Hybrid；reset 才恢復四個基本產品 Skills。
-
-## 5. 同程序 Python 後端契約
-
-### 5.1 責任與 factory
-
-```text
-Gradio 控制項 → session controller → BackendAdapter → 隊友後端
-                            ↓
-                    一致快照 → 三個 tabs
-```
-
-UI 不得自行重新派工或重算一套權威 metrics。相容層負責將隊友物件、狀態名稱與例外轉為以下契約；不得以本機模擬器的結果冒充隊友結果。
-
-每次新瀏覽器 session 都呼叫一次 factory：
-
-```python
-create_backend(
-    seed: int = 42,
-    initial_jobs: list[dict] | None = None,
-) -> BackendAdapter
-```
-
-`initial_jobs=None` 建立八筆初始訂單；明確傳入清單時只使用該清單，`[]` 建立空場景。這個測試入口是讓本機與隊友後端共用驗收資料的必要能力。factory 完成初始化及 `t=0` 事件處理後回傳 adapter。
-
-隊友若不原生接受 initial_jobs，由相容層提供等效的測試場景初始化；不能跳過規則測試。factory 不回傳跨 session 共用的可變 singleton。UI 不以 deepcopy 複製含鎖或外部資源的隊友實例。
-
-### 5.2 公開方法
-
-下列為新 adapter 的統一回傳約定；現有後端若回傳 None，由相容層在成功後取得 snapshot 轉換。
-
-公開 Python API 的 number 僅接受內建 int 或 float，明確排除 bool、數字字串與 Decimal；隊友的 Decimal 等內部型別由相容層轉換。對外快照只包含 dict、list、str、bool、int、有限 float 與 None，禁止 NaN／Infinity。不得在回傳前為了顯示而四捨五入時間或 metrics；超過有限 float 可表示範圍、轉換後正工時變成零或 deadline／arrival 邊界失真的資料應拒絕。seed 為非負 int，排除 bool。
-
-| 方法 | 回傳 | 必要語意 |
-| --- | --- | --- |
-| `reset(seed=42)` | Snapshot | 新 run，恢復預設場景；不沿用測試用 initial_jobs。 |
-| `advance(dt)` | Snapshot | dt 為有限非負數，處理區間內全部事件；零不推進時間。 |
-| `inject(jobs)` | Snapshot | 接收 JobInput 清單，驗證後原子加入；當下到達者立即參與事件處理。 |
-| `generate(count)` | Snapshot | count 僅為整數 1 或 4，在 now 產生並注入。 |
-| `set_policy(id, reason="手動切換")` | Snapshot | 驗證 skill 存在，記錄實際切換，不中斷 running；同 policy 為無變更。 |
-| `snapshot()` | Snapshot | 無副作用，回傳與內部狀態分離的可序列化快照。 |
-| `list_skills()` | list[Skill] | 回傳同 run 可用產品 Skills 與使用紀錄；`Skill` 是產品 Skill 的 API 型別名，讀取不改變狀態。 |
-| `propose_candidate()` | Snapshot | 提出 Mock Hybrid 候選，記錄事件，不直接套用。 |
-| `resolve_candidate(accept)` | Snapshot | accept 必須為 bool；依 Mock 流程接受或拒絕。 |
-
-### 5.3 JobInput 與 Job
-
-| 欄位 | 型別／值 | 語意 |
-| --- | --- | --- |
-| `id` | str | 同 run 唯一、非空 ID。 |
-| `arrival` | number | 非負模擬秒；注入時不可早於 now。 |
-| `processing_time` | number | 正的已知工時。 |
-| `priority` | number | 有限數值，越大越優先。 |
-| `deadline` | number | 模擬秒，必須大於 arrival。 |
-| `status` | 狀態字串 | 僅 Job 快照包含，由後端決定。 |
-| `started_at` | number 或 null | 尚未派工為 null。 |
-| `completed_at` | number 或 null | 只有 completed 有值。 |
-| `dropped_at` | number 或 null | 只有 expired 有值。 |
-| `feasible` | bool 或 null | pending 用 now＋工時判斷；running 用開始時間＋工時判斷；scheduled 與終態為 null。 |
-
-JobInput 僅含前五欄；UI 不傳入狀態或完成時間。
-
-### 5.4 Snapshot
-
-| 欄位 | 型別／必要內容 |
-| --- | --- |
-| `run_id` | str，每次 reset 改變，不作排程 tie-break。 |
-| `time` | number，目前模擬秒。 |
-| `jobs` | list[Job]，包含本局全部工作。 |
-| `worker` | job_id 為 str 或 null；state 為 `idle` 或 `running`；reason 為 str。 |
-| `policy` | `{id, name, code, previous_code, reason}`；無前一份 code 時使用空字串。 |
-| `metrics` | completed、expired 為 int；throughput、p95_latency 為 number 或 null。 |
-| `events` | list[Event]，本局有序事件。 |
-| `series` | list，欄位為 time 與四個 metrics；依模擬時間排序。 |
-| `adaptation` | stage、message 為 str；candidate_id 為 str 或 null；stage 使用第 4.3 節定義。 |
-| `capacity` | `{total: int, limit: 20, remaining: int}`，remaining = limit − total。 |
-
-以下是「明確注入一筆測試資料」於時間零的完整快照範例，不是八筆初始場景：
-
-```json
-{
-  "run_id": "run-example",
-  "time": 0,
-  "jobs": [
-    {
-      "id": "A", "arrival": 0, "processing_time": 2,
-      "priority": 3, "deadline": 3, "status": "running",
-      "started_at": 0, "completed_at": null, "dropped_at": null,
-      "feasible": true
-    }
-  ],
-  "worker": {"job_id": "A", "state": "running", "reason": "FIFO 選中可準時完成的訂單"},
-  "policy": {
-    "id": "fifo", "name": "FIFO",
-    "code": "def fifo_key(job):\n    return (job.arrival, job.id)\n",
-    "previous_code": "", "reason": "初始策略"
-  },
-  "metrics": {"completed": 0, "expired": 0, "throughput": null, "p95_latency": null},
-  "events": [
-    {"seq": 1, "time": 0, "type": "arrived", "job_id": "A", "policy_id": null, "message": "訂單到達"},
-    {"seq": 2, "time": 0, "type": "started", "job_id": "A", "policy_id": "fifo", "message": "開始處理"}
-  ],
-  "series": [{"time": 0, "completed": 0, "expired": 0, "throughput": null, "p95_latency": null}],
-  "adaptation": {"stage": "idle", "message": "尚未提出 Mock 候選", "candidate_id": null},
-  "capacity": {"total": 1, "limit": 20, "remaining": 19}
-}
-```
-
-### 5.5 產品 Skill 與 Event
-
-產品 Skill 的 API 型別名為 `Skill`，欄位為 `id`、`name`、`description`、`code`、`source`、`uses`、`last_applied_at`。source 使用 `base` 或 `mock`，與全頁的 team／local 資料來源是不同概念。uses 為非負整數；last_applied_at 記錄最近實際派工時間，未使用為 null。
-
-以下是與上方快照對應的單一產品 Skill 範例；`list_skills()` 還須包含其他可用策略：
-
-```json
-{
-  "id": "fifo", "name": "FIFO", "description": "先到先服務",
-  "code": "def fifo_key(job):\n    return (job.arrival, job.id)\n",
-  "source": "base", "uses": 1, "last_applied_at": 0
-}
-```
-
-Event 欄位為 `seq`（同 run 遞增整數）、`time`（模擬秒）、`type`、`job_id`、`policy_id`、`message`。沒有相關 ID 時用 null。
-
-type 固定使用 `arrived`、`started`、`completed`、`expired`、`policy_changed`、`candidate_proposed`、`candidate_accepted`、`candidate_rejected`。reset 以新 run 與清空事件表表示，不將舊 run 事件帶入。
-
-```json
-{
-  "seq": 7, "time": 4, "type": "policy_changed",
-  "job_id": null, "policy_id": "edf", "message": "技能庫套用"
-}
-```
-
-### 5.6 Session、舊回應與失敗處理
-
-- 每個 session 的 controller 持有唯一 adapter，所有更新與控制共用序列化入口；一次只執行一個修改操作。
-- controller 在每次成功操作後讀取 snapshot 與 skills，組成一份 UI 更新。讀取必須落在同一個序列化區間，不能讓三個 tabs 各自推進或抓到不同狀態。
-- UI envelope 加上 `session_generation`、`revision`、`backend_source`、`playing`、`speed`、`error`；這些是呈現控制資訊，不取代後端 run_id。
-- revision 在同一 session 內單調遞增，reset 不歸零。成功 reset 更新 generation 及 run_id，取消舊插值；排入舊 generation 的 timer／操作結果不得套用到新 run。
-- 前端只接受目前 generation、run_id 與非過時 revision 的一致更新；防護涵蓋舞台、metrics、code 與選單，不能只擋 SVG。
-- 驗證失敗與後端修改操作失敗應保持原狀，由後端／相容層保證原子性。UI 不假設對隊友實例 deepcopy 就能回滾外部效果。
-- 一般錯誤顯示「操作未完成，已暫停；保留最後有效畫面」。保留錯誤 log，提供「重新取得狀態」及「重設」。重新取得狀態只呼叫讀取方法，避免重送注入造成重複訂單。
-- 若後端無法保證失敗後未修改，保留畫面並標示狀態待確認，先重新同步／重設，禁止盲目重試原修改命令。若第一次初始化就失敗，顯示連線錯誤空畫面，不捏造初始快照。
-- 更換 team／local 來源需明確重新啟動對應模式並開始新 session，不承接或混合上一個來源的 metrics。
-
-### 5.7 例外與重試契約
-
-成功回傳前述 Snapshot／產品 Skill；失敗以 Python 例外回報，不回傳外觀像成功的錯誤快照。相容層統一為兩種例外，均附可讀訊息：
-
-| 例外 | 語意與 UI 處理 |
-| --- | --- |
-| `AdapterValidationError(ValueError)` | 輸入或操作狀態不合法；jobs、RNG、events 與後端時間完全不變。顯示原因，使用者修正後可再操作。 |
-| `AdapterOperationError(RuntimeError)` | 後端執行／讀取失敗；包含 `state_uncertain: bool`。只有後端能證明未修改時才設 False；預設 True，須重新同步／重設後再接受修改。 |
-
-未分類的後端例外與「修改成功、後續讀取失敗」均視為狀態不明。controller 捕捉、記錄並暫停，不將堆疊內容當成使用者說明。失敗更新也取得新的 UI revision，使錯誤畫面能覆蓋舊播放畫面；被丟棄的過時回應不再更新 UI。
-
-驗證失敗或可證明已回滾的操作不新增領域事件。狀態不明時，不假設後端事件沒有改變；重新同步後以後端實際事件為準，且不得自動重送上一筆修改。
-
-## 6. 驗收案例與證據
-
-### 6.1 可手算的共同測試資料
-
-以下案例在 local 與 team adapter 上都必須通過。用 factory 的 initial_jobs 建立獨立場景，不依賴隨機生成的八筆訂單。
-
-**案例 A：基本策略。** 四筆都在 t=1 到達，在 t=0 選好策略後推進到 t=1：
-
-| ID | arrival | processing_time | priority | deadline |
-| --- | --- | --- | --- | --- |
-| A | 1 | 6 | 2 | 25 |
-| B | 1 | 2 | 1 | 12 |
-| C | 1 | 4 | 5 | 18 |
-| D | 1 | 3 | 3 | 9 |
-
-預期首筆：FIFO=A、SJF=B、Priority=C、EDF=D、Hybrid=C。測 Hybrid 時先在 t=0 提案並接受。
-
-**案例 B：deadline 與同時刻順序。** A=(arrival 0, 工時 2, deadline 2)、B=(0, 3, 2)、C=(2, 1, 4)，priority 都為 1。t=0 派 A；t=2 依序完成 A、丟棄 B、到達 C、派 C。B 從未開始；C 在 t=3 完成。
-
-**案例 C：metrics。** FIFO；A=(0, 2, 10)、B=(0, 4, 10)，priority 都為 1。A 在 t=2 完成，B 在 t=6 完成；完成延遲為 [2, 6]。t=6 時完成 2、逾期 0、吞吐量 20 件／分鐘、P95=5.8 秒。繼續推進到 t=12 而不新增，吞吐量為 10，P95 仍為 5.8。
-
-**案例 D：不搶占。** A 在 t=0 開始、工時 5、deadline 20；B、C 在 t=1 到達，工時分別 4、1，deadline 都為 20。在 t=1 切到 SJF，A 仍於 t=5 完成，下一筆選 C。
-
-### 6.2 pytest 必要覆蓋
-
-- [ ] 案例 A–D；每種策略的 arrival／ID 平手，Hybrid 的 priority、deadline、工時逐級比較。
-- [ ] 不可行訂單保留到 deadline；沒有合格工作時閒置；恰好 deadline 完成成功。
-- [ ] 大步 advance 與整數／小數分段 advance 的最終 jobs、事件順序與 metrics 相同；包含工時 0.3、以 0.1 分段的邊界。
-- [ ] 零時間吞吐量為 None；正時間無完成為零；無完成 P95 為 None；單筆與多筆 P95 正確。
-- [ ] 相同 seed 與操作序列可重現；失敗注入不改 RNG、jobs 或 events。
-- [ ] 20 筆上限；剩餘三名額不能加入四筆；終態不釋出名額。
-- [ ] 無效數值、布林值、零／負工時、重複 ID、過去 arrival、未知 policy、無效 count、負 dt 均明確拒絕。
-- [ ] Mock 提案不切策略，接受登錄 Hybrid，拒絕保持策略；reset 移除 Hybrid 並清理歷史。
-- [ ] Arena 與 Library 共用切換；僅預覽不切換；正在執行工作不中斷。
-- [ ] 兩個 factory 實例互不影響；snapshot 為防禦性副本；序列化成功。
-- [ ] controller 暫停、倍速、單步、reset、舊 generation／revision 拒收與例外恢復。
-- [ ] API 拒絕數字字串、Decimal 與 bool；輸出為有限 JSON 數值。驗證例外保持後端與 RNG 不變；狀態不明例外阻止重送，成功同步後才恢復操作。
-- [ ] team adapter 真的呼叫隊友後端；team 載入失敗不 fallback；驗收輸出包含後端來源。
-
-復刻版測試入口須接受 `--backend`、`--factory`，由共用 fixture 選擇 adapter，同一份契約案例分別執行。缺少隊友後端時 team 驗收應失敗，不得 skip 後宣稱整體通過。
-
-```powershell
-.venv\Scripts\python.exe -m pytest -q --backend local
-.venv\Scripts\python.exe -m pytest -q --backend team --factory team_backend:create_backend
-.venv\Scripts\python.exe -m ruff check .
-.venv\Scripts\python.exe -m ruff format --check .
-```
-
-### 6.3 瀏覽器與完成定義
-
-- [ ] team 模式下三個 tabs 可使用，資料來源與 Mock 標籤始終可見。
-- [ ] 灰色等待到達、綠色等待 deadline、黃色處理到 EXIT、回收與歷史紀錄符合後端狀態。
-- [ ] 播放、暫停、單步、三段倍速、重設及注入名額正常；切 tab 不重複推進。
-- [ ] 二十筆資料全部可查看，畫面更新保留捲動位置；基本桌面視窗可讀，不要求手機像素對齊。
-- [ ] 策略、code、diff、Library、指標卡與圖表同步；reset 後舊回應不回灌。
-- [ ] 可在暫停時閱讀數值；全局結束後繼續播放造成吞吐量下降屬預期。
-- [ ] 以可控制的失敗 adapter 驗證錯誤文案、保留畫面與重新同步；另確認真實 team 模式沒有默默降級。
-- [ ] 90 秒流程在 team 模式走通，並留下測試輸出、操作紀錄及必要截圖。
-
-**完成定義：所有必要功能與驗收通過、真實 team 串接已證實、文件足以讓隊友重啟。未通過的項目必須列出，不以畫面看起來可動代替契約驗證。**
-
-## 7. 7–8 小時實作與串接安排
-
-完整安排移至 [實作交接包 README](README.md#開工與-7-8-小時安排)。該 README 為本節唯一作業位置。
-
-## 8. 90 秒展示腳本
-
-完整腳本移至 [實作交接包 README](README.md#90-秒展示)。該 README 為本節唯一作業位置。
-
-## 9. 給 AI 實作者的交付指令
-
-完整交付指令移至 [實作交接包 README](README.md#給-ai-實作者的交付指令)。執行前先讀 [驗收](ACCEPTANCE.md)。
+| [scheduling-arena](sub-PRDs/scheduling-arena.md) | 可操作、可觀察的基礎排程 Arena 與三 tabs 的基礎呈現。 |
+| [existing-skill-adaptation](sub-PRDs/existing-skill-adaptation.md) | 偵測退化、比較及重用既有 Skill 的完整路徑。 |
+| [candidate-evaluation-loop](sub-PRDs/candidate-evaluation-loop.md) | Candidate 的安全生成、sandbox 評估、Critic 迭代與失敗證據。 |
+| [skill-promotion-and-recovery](sub-PRDs/skill-promotion-and-recovery.md) | 已通過 Candidate 的登錄、啟用、復原與可見證據。 |
+
+每份子 PRD 預估 2–3 張 vertical-slice Ticket；4–5 張須重新檢查邊界、記錄不拆理由並取得特別核准；超過 5 張必須拆分或正式縮減範圍。Ticket、Owner 與 GitHub issue 僅在比賽當日依正式流程決定。

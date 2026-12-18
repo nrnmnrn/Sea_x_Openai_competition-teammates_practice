@@ -1,15 +1,17 @@
-# 交接索引
+# 交接包索引
 
-先用下表選讀；不預設載入全部文件。
+每次先讀 [AGENTS.md](AGENTS.md) 與本檔，再依情境讀下表。`parent issue` 指一份子 PRD 的 GitHub 上層工作單；Ticket 是它底下可獨立驗證的一次工作。
 
-| 觸發情境 | 應讀文件 | 讀完必須取得的答案 |
+| 情境 | 必讀文件 | 讀完必須回答 |
 | --- | --- | --- |
-| 開始任何實作、驗收或文件工作 | [AGENTS.md](AGENTS.md)、本檔 | 此次工作界線、權威來源與還要讀什麼？ |
-| 判斷產品行為、範圍或完成條件 | [PRD.md](PRD.md)、[CONTEXT.md](CONTEXT.md)、[ACCEPTANCE.md](ACCEPTANCE.md) | 要交付什麼、名詞是什麼、如何證明完成？ |
-| 建立、修改或核可 sub-PRD | [sub-prd-authoring.md](sub-prd-authoring.md)、[templates/sub-prd.md](templates/sub-prd.md)、[docs/adr/0001-document-authority.md](docs/adr/0001-document-authority.md)、[docs/adr/0002-one-branch-per-sub-prd.md](docs/adr/0002-one-branch-per-sub-prd.md) | 誰能改什麼、規格如何連 issue、branch 如何歸屬？ |
-| 開始或續做 Ticket | [workflow.md](workflow.md)、已核可 sub-PRD、GitHub parent issue、目前 Ticket | 此 Ticket 的核可範圍、前置條件、branch／PR 與可驗證結果？ |
-| backend、session、錯誤或 UI 行為 | [PRD.md](PRD.md) 第 4–6 節、[ACCEPTANCE.md](ACCEPTANCE.md) | 適用 backend、契約、復原行為與證據方法？ |
-| 調整 agent 指引、流程或模板 | [workflow.md](workflow.md)、本檔、[docs/adr/](docs/adr/) | 哪份文件是唯一權威，變更是否改到既定決策？ |
-| 準備整合、凍結或展示 | [workflow.md](workflow.md)、[ACCEPTANCE.md](ACCEPTANCE.md)、GitHub parent issue | 尚缺哪些證據、誰要核可、何時才可標示完成？ |
+| 判斷產品行為、範圍或總驗收 | [PRD.md](PRD.md)、[ACCEPTANCE.md](ACCEPTANCE.md) | 要交付什麼、由誰覆蓋、如何證明完成？ |
+| 建立、修改或核可子 PRD | [sub-prd-authoring.md](sub-prd-authoring.md)、[模板](templates/sub-prd.md)、[文件權威 ADR](docs/adr/0001-document-authority.md)、[一子 PRD 一 branch ADR](docs/adr/0002-one-branch-per-sub-prd.md)、[依賴索引](sub-PRDs/DEPENDENCIES.md) | 這是完整功能嗎、直接依賴是什麼、Ticket 數量可核可嗎？ |
+| 比賽當日認領子 PRD、建立工作單 | [workflow.md](workflow.md)、已核可子 PRD、[parent issue 模板](templates/parent-issue.md)、[Ticket 模板](templates/ticket.md) | 認領人、唯一 branch／Draft PR、parent issue 與 Ticket 如何建立？ |
+| 比賽規則或簡報準備 | [COMPETITION.md](COMPETITION.md) | Coding 窗口、限制與當日待更新事項是什麼？ |
+| 開始或續做一張 Ticket | [workflow.md](workflow.md)、完整子 PRD、目前 Ticket、parent issue、直接依賴的 `main` 證據 | 此次唯一工作、開始條件、驗收與下一步是什麼？ |
+| 修改或使用跨功能介面 | 對應的 `docs/contracts/*.md`、相關子 PRD、[PRD.md](PRD.md) | 介面約定、相容範圍與整合證據是什麼？ |
+| 從零建立環境、啟動 UI 或選擇 team/local backend | [後端契約](docs/contracts/backend-contract.md)、[Scheduling Arena 子 PRD](sub-PRDs/scheduling-arena.md) | Python／uv 版本、啟動參數、factory、來源標示及失敗規則是什麼？ |
+| 準備子 PRD 審查、merge 或結案 | [workflow.md](workflow.md)、完整子 PRD、parent issue、[ACCEPTANCE.md](ACCEPTANCE.md) | 哪些測試、人工確認、合併授權與 `main` 證據仍缺少？ |
+| 修改本包的治理文件或模板 | 本檔、[workflow.md](workflow.md)、兩份 [ADR](docs/adr/) | 是否維持單一權威、相對連結及賽前／比賽當日邊界？ |
 
-程式尚未建立，故不預設目錄或模組名稱。第一張已核可 Ticket 決定測試位置與 team backend 的可 import 位置，並在 sub-PRD 記錄理由。PRD 要求 `app.py` 為啟動入口；`team_backend:create_backend` 只是可由 `--factory` 取代的示例。
+若檔案不存在或文件之間衝突，不以 issue 或 Ticket 補寫規格；停止受影響工作，依 [文件權威 ADR](docs/adr/0001-document-authority.md) 處理。

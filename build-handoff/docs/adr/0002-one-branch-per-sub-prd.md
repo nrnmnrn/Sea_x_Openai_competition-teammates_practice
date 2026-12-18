@@ -1,15 +1,17 @@
-# 一份 sub-PRD 一條 branch
+# ADR 0002：一份子 PRD 一條 branch
 
 > Status: accepted
 
 ## 決策
 
-一份 sub-PRD 對應一條 branch 與一個 Pull Request；該 sub-PRD 的所有 Tickets 都在這條 branch 完成。在實作 repo，非 `main` branch 必須對應一份 sub-PRD。開始修改前，工作者核對 GitHub parent issue、已核可規格與目前 Ticket。
+一份已核可子 PRD 對應一條從最新 `main` 建立的 branch 與一個 Draft Pull Request。該子 PRD 的所有 Ticket 都在這條 branch 依真實依賴順序完成；每張真正完成的 Ticket 各有一個可辨識的 commit。非 `main` branch 必須能連回唯一子 PRD 與其 GitHub parent issue。
 
-branch 表示工作歸屬；實際狀態仍以 GitHub parent issue 為準。parent issue 記錄實際 branch 與 Pull Request 連結；本 ADR 不追蹤執行狀態。
+比賽當日認領者是 Owner，建立 parent issue、branch、Draft PR 和依核可子 PRD 拆出的 Ticket。branch 表示工作歸屬；認領、進度、證據與核可狀態仍以 parent issue 為準。
 
-## 取捨
+## 取捨與界線
 
-相較於每張 Ticket 一條 branch，此決策減少反覆開 PR、合併、rebase 與跨 Ticket 整合成本，也讓整份功能以一個可審核變更集交付。
+這樣可把完整功能以一個可審查變更集交付，減少每張小工作反覆開 branch、PR、merge 與 rebase 的成本。代價是 Owner 必須維持 Ticket 順序與同檔協調，並在每張 Ticket 後留下可驗證證據。
 
-代價是同一條 branch 的工作須協調順序、避免同檔衝突，並在每張 Ticket 後保留可驗證證據。若 sub-PRD 大到無法承受此協調成本，應先重切 sub-PRD，而不是改用多條 branch。
+若工作量估計超過可控範圍，先依 [子 PRD 撰寫規則](../../sub-prd-authoring.md) 拆分或縮減子 PRD；不得改成多條 branch 來避開 2 至 3 張 Ticket 的標準或超過 5 張不得核可的上限。
+
+子 PRD 完成後，仍須經完整測試、AI review、Owner 自查、另一位成員確認、人類授權的正式 PR merge 及 `main` 整合驗收，才可關閉 parent issue。

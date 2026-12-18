@@ -14,7 +14,7 @@
 
 規則很簡單：**總 PRD > 子 PRD > Ticket**。下層內容與上層不一致時，先停下來，不猜、不自行改需求，由當下隊員協調並記錄。
 
-本 planning repo 不寫比賽程式。官方 coding window 開始後，才在未來的 competition implementation repo 開發；`build-handoff/` 是交給該 repo 的唯一文件介面。以最新的 [README](../../build-handoff/README.md) 與 [ACCEPTANCE](../../build-handoff/ACCEPTANCE.md) 為交接與驗收依據。
+本 planning repo 不寫比賽程式。官方 coding window 開始後，才在未來的 competition implementation repo 開發；`build-handoff/` 是交給該 repo 的唯一文件介面。以最新的 [README](https://github.com/nrnmnrn/teammates_practice/blob/232f77a4dd776d5ce221a245d46069ec5f76e3dc/build-handoff/README.md) 與 [ACCEPTANCE](https://github.com/nrnmnrn/teammates_practice/blob/232f77a4dd776d5ce221a245d46069ec5f76e3dc/build-handoff/ACCEPTANCE.md) 為交接與驗收依據。
 
 ## 工作認領與權限
 

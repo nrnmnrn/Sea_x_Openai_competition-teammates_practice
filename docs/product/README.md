@@ -1,6 +1,6 @@
 # 產品入口
 
-唯一自足的實作產品規格是 [build-handoff/PRD.md](../../build-handoff/PRD.md)。它定義目前方向：單節點排程、受限的真 AI 策略提案，以及固定比較驗證。
+唯一自足的實作產品規格是 [build-handoff/PRD.md](https://github.com/nrnmnrn/teammates_practice/blob/232f77a4dd776d5ce221a245d46069ec5f76e3dc/build-handoff/PRD.md)。它定義目前方向：單節點排程、受限的真 AI 策略提案，以及固定比較驗證。
 
 使用者已確認採中文整合 PRD，且比賽從空專案開始；全員確認、演練與凍結仍待完成。此文件不代表主辦方背書。
 
