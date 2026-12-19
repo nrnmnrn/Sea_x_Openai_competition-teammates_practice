@@ -11,6 +11,10 @@
 
 **本 repository 為賽前規劃與準備工作台，並非比賽當天的正式實作 repository。**
 
+## 成品範例
+
+https://github.com/user-attachments/assets/76715c33-574a-443e-a647-2a773d789489
+
 ## 參賽主題 — Adaptive Scheduler Arena
 
 本團隊探索結合 AI Agent 與 Adaptive Scheduling 的系統設計，研究如何根據 workload 變化與效能指標，自適應地調整排程策略。
@@ -26,10 +30,6 @@
 上述內容為專案規劃的技術方向，不代表所有功能均已完成實作或驗收。
 
 詳細產品規格請參考 [Adaptive Scheduler Arena PRD](build-handoff/PRD.md)。
-
-# 成品範例
-
-https://github.com/user-attachments/assets/76715c33-574a-443e-a647-2a773d789489
 
 ## 我的角色與貢獻
 
