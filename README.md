@@ -27,6 +27,11 @@
 
 詳細產品規格請參考 [Adaptive Scheduler Arena PRD](build-handoff/PRD.md)。
 
+# 成品範例
+
+https://github.com/user-attachments/assets/9204e6c9-10c1-4104-ad19-4666e634c218
+
+
 ## 我的角色與貢獻
 
 在此次比賽中，我擔任四人團隊的隊長（Team Lead），主要負責整體技術規劃、開發流程設計、任務分配與團隊協調。
