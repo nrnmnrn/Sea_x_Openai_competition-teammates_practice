@@ -29,8 +29,7 @@
 
 # 成品範例
 
-https://github.com/user-attachments/assets/9204e6c9-10c1-4104-ad19-4666e634c218
-
+https://github.com/user-attachments/assets/76715c33-574a-443e-a647-2a773d789489
 
 ## 我的角色與貢獻
 
